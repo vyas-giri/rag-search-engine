@@ -1,0 +1,79 @@
+import os, time
+from collections.abc import Iterable
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic import BaseModel, Field
+
+from src.agents.graph import RECURSION_LIMIT, build_graph, run_agent
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+
+class Citation(BaseModel):
+    id: int
+    title: str
+    snippet: str
+
+class ChatResponse(BaseModel):
+    answer: str
+    citations: list[Citation]
+    path: list[str]
+    final_query: str | None = None
+    rewrites: int = 0
+    latency_ms: float
+
+def to_response(state: dict, started: float) -> ChatResponse:
+    return ChatResponse(
+        answer=state.get("answer", ""),
+        citations=[Citation(id=d["id"], title=d["title"], snippet=d["description"][:240])
+                   for d in state.get("citations", [])],
+        path=state.get("path", []),
+        final_query=state.get("query"),
+        rewrites=state.get("rewrites", 0),
+        latency_ms=(time.perf_counter() - started) * 1000,
+    )
+
+def create_app(graph=None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.graph = graph if graph is not None else build_graph()
+        yield
+
+    app = FastAPI(title="Movie RAG Agent", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=os.environ.get("WEB_ORIGINS", "http://localhost:3000").split(","),
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.post("/chat", response_model=ChatResponse)
+    def chat(req: ChatRequest, request: Request):
+        started = time.perf_counter()
+        return to_response(run_agent(request.app.state.graph, req.question), started)
+
+    @app.get("/chat/stream", response_class=EventSourceResponse)
+    def chat_stream(request: Request,
+                    question: str = Query(min_length=1, max_length=500)) -> Iterable[ServerSentEvent]:
+        started = time.perf_counter()
+        state: dict = {"path": []}
+        for update in request.app.state.graph.stream(
+            {"question": question.strip()},
+            config={"recursion_limit": RECURSION_LIMIT},
+            stream_mode="updates",
+        ):
+            for node, delta in update.items():
+                state["path"].append(node)
+                state.update({k: v for k, v in delta.items() if k != "path"})
+                yield ServerSentEvent(data={"node": node}, event="step")
+        yield ServerSentEvent(data=to_response(state, started).model_dump(), event="answer")
+
+    return app
+
+app = create_app()
