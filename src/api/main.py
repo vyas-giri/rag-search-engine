@@ -1,4 +1,4 @@
-import os, time
+import logging, os, time
 from collections.abc import Iterable
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Query, Request
@@ -8,8 +8,12 @@ from pydantic import BaseModel, Field
 
 from src.agents.graph import RECURSION_LIMIT, build_graph, run_agent
 
+logger = logging.getLogger(__name__)
+# At least one non-space character, so "   " is rejected with 422 instead of failing later.
+QUESTION = dict(min_length=1, max_length=500, pattern=r"\S")
+
 class ChatRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=500)
+    question: str = Field(**QUESTION)
 
 class Citation(BaseModel):
     id: int
@@ -60,18 +64,25 @@ def create_app(graph=None) -> FastAPI:
 
     @app.get("/chat/stream", response_class=EventSourceResponse)
     def chat_stream(request: Request,
-                    question: str = Query(min_length=1, max_length=500)) -> Iterable[ServerSentEvent]:
+                    question: str = Query(**QUESTION)) -> Iterable[ServerSentEvent]:
         started = time.perf_counter()
         state: dict = {"path": []}
-        for update in request.app.state.graph.stream(
-            {"question": question.strip()},
-            config={"recursion_limit": RECURSION_LIMIT},
-            stream_mode="updates",
-        ):
-            for node, delta in update.items():
-                state["path"].append(node)
-                state.update({k: v for k, v in delta.items() if k != "path"})
-                yield ServerSentEvent(data={"node": node}, event="step")
+        try:
+            for update in request.app.state.graph.stream(
+                {"question": question.strip()},
+                config={"recursion_limit": RECURSION_LIMIT},
+                stream_mode="updates",
+            ):
+                for node, delta in update.items():
+                    state["path"].append(node)
+                    state.update({k: v for k, v in delta.items() if k != "path"})
+                    yield ServerSentEvent(data={"node": node}, event="step")
+        except Exception:
+            # Headers are already sent, so report the failure as an event instead of a 500.
+            # (Not named "error": that collides with EventSource's built-in connection error.)
+            logger.exception("agent stream failed")
+            yield ServerSentEvent(data={"message": "The agent failed. Please try again."}, event="failed")
+            return
         yield ServerSentEvent(data=to_response(state, started).model_dump(), event="answer")
 
     return app
