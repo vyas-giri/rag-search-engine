@@ -15,16 +15,16 @@ reproducible retrieval benchmark.
 
 | Area | Status | Location |
 |---|---|---|
-| BM25, dense and hybrid (union RRF) retrieval | ✅ Done | `src/retrieval/` |
-| Cross-encoder reranking | ✅ Done | `src/retrieval/reranker.py` |
-| Retrieval metrics (P/R/MRR/nDCG, latency) + unit tests | ✅ Done | `src/evaluation/`, `tests/` |
-| LLM generation, query rewriting, LLM reranking | 🧪 Experimental | `cli/lib/` |
-| Multimodal (image → movie) search | 🧪 Experimental | `cli/lib/multimodal_search.py` |
-| Qdrant vector store (dense chunks, grouped by movie) | ✅ Done | `src/retrieval/vector_store.py` |
-| LangGraph agent (route → retrieve → grade → rewrite → generate) | ✅ Done | `src/agents/` |
-| FastAPI service (SSE agent-step streaming) + Next.js chat UI | ✅ Done | `src/api/`, `web/` |
-| RAGAS answer evaluation (dense RAG vs hybrid RAG vs agent) | ✅ Done | `eval/` |
-| Langfuse tracing, rate limiting, Docker Compose, GitHub Actions CI | ✅ Done | `src/observability/`, `src/api/limits.py`, `Dockerfile`, `.github/` |
+| BM25, dense and hybrid (union RRF) retrieval | Done | `src/retrieval/` |
+| Cross-encoder reranking | Done | `src/retrieval/reranker.py` |
+| Retrieval metrics (P/R/MRR/nDCG, latency) + unit tests | Done | `src/evaluation/`, `tests/` |
+| LLM generation, query rewriting, LLM reranking | Experimental | `cli/lib/` |
+| Multimodal (image → movie) search | Experimental | `cli/lib/multimodal_search.py` |
+| Qdrant vector store (dense chunks, grouped by movie) | Done | `src/retrieval/vector_store.py` |
+| LangGraph agent (route → retrieve → grade → rewrite → generate) | Done | `src/agents/` |
+| FastAPI service (SSE agent-step streaming) + Next.js chat UI | Done | `src/api/`, `web/` |
+| RAGAS answer evaluation (dense RAG vs hybrid RAG vs agent) | Done | `eval/` |
+| Langfuse tracing, rate limiting, Docker Compose, GitHub Actions CI | Done | `src/observability/`, `src/api/limits.py`, `Dockerfile`, `.github/` |
 
 ## Agent
 
@@ -352,9 +352,9 @@ one capability at a time.
    Next.js chat UI that shows the agent's steps live.
 5. **Phase 5, evaluation:** RAGAS comparison above. Follow-up: give the
    generator the matching chunk instead of a truncated description.
-6. **Phase 6, ops:** ✅ Langfuse tracing, rate limits, Docker Compose for the
+6. **Phase 6, ops:** Langfuse tracing, rate limits, Docker Compose for the
    full stack, and GitHub Actions running tests with mocked LLM calls.
-7. **Phase 7, deployment:** ✅ API on Cloud Run (secrets in Secret Manager,
+7. **Phase 7, deployment:** API on Cloud Run (secrets in Secret Manager,
    one instance max, rate-limited), vectors in Qdrant Cloud, UI on Vercel.
 8. **Next:** BM25 as Qdrant sparse vectors; chunk-level context for the
    generator; a faster model for the routing step (the slowest node in traces).
