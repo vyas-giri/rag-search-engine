@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/vyas-giri/rag-search-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/vyas-giri/rag-search-engine/actions/workflows/ci.yml)
 
+**Live demo:** https://rag-search-engine-rosy.vercel.app (Next.js on Vercel →
+FastAPI on Google Cloud Run → Qdrant Cloud). The API scales to zero, so the
+first question after a quiet period takes ~30 s while the models load.
+
 Movie discovery over a 5,000-film catalog, built up from keyword search to an
 agentic RAG service. Current scope: BM25, dense, hybrid (RRF), cross-encoder
 reranking, multimodal image search, and LLM generation via OpenRouter, with a
@@ -262,6 +266,18 @@ The API image (CPU-only PyTorch, MiniLM baked in, runs as a non-root user)
 includes `data/` and `cache/` from the build context. `.env` supplies
 `OPENROUTER_API_KEY` and, optionally, Langfuse keys.
 
+## Deployment
+
+| Piece | Where | Notes |
+|---|---|---|
+| Web UI | Vercel (`web/`) | `NEXT_PUBLIC_API_URL` points at the API |
+| API | Google Cloud Run, `asia-south1` | Built from `Dockerfile` with `gcloud run deploy --source .`; 4 GiB, max 1 instance |
+| Vectors | Qdrant Cloud (free tier) | Loaded with `src.retrieval.ingest` |
+| Secrets | Google Secret Manager | `OPENROUTER_API_KEY`, `QDRANT_API_KEY`, `LANGFUSE_SECRET_KEY` |
+
+`WEB_ORIGINS` on the API must list the Vercel domain (CORS).
+`.gcloudignore` keeps the gitignored `data/` and `cache/` in the upload.
+
 ## Observability and safeguards
 
 - **Tracing (Langfuse).** Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
@@ -338,8 +354,10 @@ one capability at a time.
    generator the matching chunk instead of a truncated description.
 6. **Phase 6, ops:** ✅ Langfuse tracing, rate limits, Docker Compose for the
    full stack, and GitHub Actions running tests with mocked LLM calls.
-7. **Next:** hosted demo (Cloud Run + Qdrant Cloud + Vercel); BM25 as Qdrant
-   sparse vectors; chunk-level context for the generator.
+7. **Phase 7, deployment:** ✅ API on Cloud Run (secrets in Secret Manager,
+   one instance max, rate-limited), vectors in Qdrant Cloud, UI on Vercel.
+8. **Next:** BM25 as Qdrant sparse vectors; chunk-level context for the
+   generator; a faster model for the routing step (the slowest node in traces).
 
 ## License
 
