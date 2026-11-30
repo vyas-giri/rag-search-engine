@@ -8,6 +8,8 @@ import argparse
 import json
 import time
 
+from src.observability.tracing import flush
+
 from .graph import build_graph, run_agent
 
 
@@ -31,8 +33,9 @@ def main() -> None:
 
     graph = build_graph()
     started = time.perf_counter()
-    result = run_agent(graph, args.question)
+    result = run_agent(graph, args.question, run_name="cli")
     elapsed = time.perf_counter() - started
+    flush()  # the process exits right after; don't drop the trace
 
     citations = [{"id": d["id"], "title": d["title"]} for d in result.get("citations", [])]
     if args.json:

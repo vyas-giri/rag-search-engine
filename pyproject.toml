@@ -1,12 +1,13 @@
 [project]
 name = "rag-search-engine"
 version = "0.1.0"
-description = "Add your description here"
+description = "Agentic RAG movie search: hybrid retrieval, Qdrant, LangGraph agent, FastAPI + Next.js"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.165.0",
     "langchain-openrouter>=0.3.0",
+    "langfuse>=5.2.0",
     "langgraph>=1.2.24",
     "nltk>=3.10.0",
     "openai>=2.46.0",
@@ -14,6 +15,7 @@ dependencies = [
     "python-dotenv>=1.2.2",
     "qdrant-client>=1.20.0",
     "sentence-transformers>=5.6.0",
+    "torch>=2.13.0",
     "uvicorn[standard]>=0.54.0",
 ]
 
@@ -24,6 +26,16 @@ dev = [
 eval = [
     "ragas==0.4.4",
 ]
+
+# CPU-only PyTorch: the default Linux wheel bundles ~2.7 GB of CUDA libraries
+# this project never uses (MiniLM runs fine on CPU). Keeps CI and Docker small.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

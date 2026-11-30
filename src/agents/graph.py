@@ -12,6 +12,7 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from src.observability.tracing import callbacks
 from src.retrieval.types import Retriever
 
 from .nodes import DEFAULT_K, DEFAULT_MAX_REWRITES, AgentNodes
@@ -69,11 +70,17 @@ def build_graph(
     return graph.compile()
 
 
-def run_agent(graph: Any, question: str, config: dict | None = None) -> AgentState:
+def run_config(run_name: str = "agent", config: dict | None = None) -> dict:
+    """Run config shared by every entry point: recursion backstop + tracing callbacks.
+
+    ``run_name`` becomes the trace name in Langfuse (e.g. "chat", "chat_stream").
+    """
+    return {"recursion_limit": RECURSION_LIMIT, "run_name": run_name,
+            "callbacks": callbacks(), **(config or {})}
+
+
+def run_agent(graph: Any, question: str, config: dict | None = None, run_name: str = "agent") -> AgentState:
     """Invoke a compiled graph on one question with the recursion backstop applied."""
     if not question or not question.strip():
         raise ValueError("question must be non-empty")
-    return graph.invoke(
-        {"question": question.strip()},
-        config={"recursion_limit": RECURSION_LIMIT, **(config or {})},
-    )
+    return graph.invoke({"question": question.strip()}, config=run_config(run_name, config))

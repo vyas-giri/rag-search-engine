@@ -31,8 +31,14 @@ Encoder = Callable[[str], Sequence[float]]
 
 
 def get_client(url: str | None = None) -> QdrantClient:
-    """Connect to Qdrant at ``url``, ``$QDRANT_URL``, or localhost."""
-    return QdrantClient(url=url or os.environ.get("QDRANT_URL", "http://localhost:6333"))
+    """Connect to Qdrant at ``url``, ``$QDRANT_URL``, or localhost.
+
+    ``$QDRANT_API_KEY`` authenticates against Qdrant Cloud; local servers ignore it.
+    """
+    return QdrantClient(
+        url=url or os.environ.get("QDRANT_URL", "http://localhost:6333"),
+        api_key=os.environ.get("QDRANT_API_KEY") or None,
+    )
 
 
 def ensure_collection(

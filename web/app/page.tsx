@@ -62,7 +62,11 @@ export default function Chat() {
       finish(es);
     });
     es.onerror = () => {
-      update((t) => (t.answer || t.error ? t : { ...t, error: "Connection lost. Is the API running?" }));
+      update((t) =>
+        t.answer || t.error
+          ? t
+          : { ...t, error: "Couldn't reach the agent. It may be busy or rate-limited; try again in a minute." },
+      );
       finish(es);
     };
   }

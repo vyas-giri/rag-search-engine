@@ -1,5 +1,7 @@
 # Agentic RAG Search Engine
 
+[![CI](https://github.com/vyas-giri/rag-search-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/vyas-giri/rag-search-engine/actions/workflows/ci.yml)
+
 Movie discovery over a 5,000-film catalog, built up from keyword search to an
 agentic RAG service. Current scope: BM25, dense, hybrid (RRF), cross-encoder
 reranking, multimodal image search, and LLM generation via OpenRouter, with a
@@ -18,7 +20,7 @@ reproducible retrieval benchmark.
 | LangGraph agent (route → retrieve → grade → rewrite → generate) | ✅ Done | `src/agents/` |
 | FastAPI service (SSE agent-step streaming) + Next.js chat UI | ✅ Done | `src/api/`, `web/` |
 | RAGAS answer evaluation (dense RAG vs hybrid RAG vs agent) | ✅ Done | `eval/` |
-| Langfuse tracing, Docker Compose, CI | ⏳ Phase 6 | |
+| Langfuse tracing, rate limiting, Docker Compose, GitHub Actions CI | ✅ Done | `src/observability/`, `src/api/limits.py`, `Dockerfile`, `.github/` |
 
 ## Agent
 
@@ -248,6 +250,32 @@ Open http://localhost:3000. The page streams each agent step (`route →
 retrieve → grade → …`) over Server-Sent Events, then shows the answer and the
 cited movies. API docs are at http://localhost:8000/docs.
 
+## Run everything with Docker
+
+```bash
+docker compose build api && docker compose build web   # one at a time on small machines
+docker compose up -d                                     # qdrant + api (:8000) + web (:3000)
+docker compose run --rm api python -m src.retrieval.ingest   # first run only: load vectors
+```
+
+The API image (CPU-only PyTorch, MiniLM baked in, runs as a non-root user)
+includes `data/` and `cache/` from the build context. `.env` supplies
+`OPENROUTER_API_KEY` and, optionally, Langfuse keys.
+
+## Observability and safeguards
+
+- **Tracing (Langfuse).** Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
+  `LANGFUSE_BASE_URL` in `.env` and every run (API, stream, CLI) becomes one
+  trace with a span per graph node and per LLM call, including prompts, token
+  counts, cost and latency. Without keys tracing is off, so tests and CI need
+  no account (`src/observability/tracing.py`).
+- **Rate limits.** `/chat` and `/chat/stream` allow 10 requests per IP per
+  minute and 500 per day in total (`RATE_LIMIT_PER_MINUTE`,
+  `RATE_LIMIT_PER_DAY`), returning 429 before any LLM call. A credit limit on
+  the OpenRouter key is the hard backstop for a public demo.
+- **CI.** GitHub Actions runs the Python tests (locked, CPU-only deps, no API
+  keys) and lints, type-checks and builds the web app on every push.
+
 ## CLI
 
 The original command-line tools in `cli/` still work:
@@ -277,12 +305,13 @@ Each script supports `--help`.
 
 ```text
 src/
-  api/           # FastAPI app: /health, POST /chat, GET /chat/stream (SSE)
+  api/           # FastAPI app: /health, POST /chat, GET /chat/stream (SSE), rate limits
+  observability/ # Optional Langfuse tracing
   agents/        # LangGraph state, nodes, prompts, graph and CLI
   retrieval/     # Retriever protocol; BM25, dense, Qdrant, hybrid, fusion,
                  # reranker, ingest and evaluator
   evaluation/    # Ranking metrics
-tests/unit/      # Agent, fusion, metrics, vector store and LLM-client tests
+tests/unit/      # Agent, API, rate-limit, tracing, fusion, metrics, vector store tests
 web/             # Next.js chat UI (live agent steps, answer, citation cards)
 eval/            # RAGAS question set, generation and scoring scripts, results
 cli/             # Original CLI tools; cli/lib holds the underlying implementations
@@ -307,8 +336,10 @@ one capability at a time.
    Next.js chat UI that shows the agent's steps live.
 5. **Phase 5, evaluation:** RAGAS comparison above. Follow-up: give the
    generator the matching chunk instead of a truncated description.
-6. **Phase 6, ops:** Langfuse tracing, Docker Compose, and GitHub Actions
-   running tests with mocked LLM calls.
+6. **Phase 6, ops:** ✅ Langfuse tracing, rate limits, Docker Compose for the
+   full stack, and GitHub Actions running tests with mocked LLM calls.
+7. **Next:** hosted demo (Cloud Run + Qdrant Cloud + Vercel); BM25 as Qdrant
+   sparse vectors; chunk-level context for the generator.
 
 ## License
 

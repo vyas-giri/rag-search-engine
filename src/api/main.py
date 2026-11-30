@@ -1,12 +1,14 @@
 import logging, os, time
 from collections.abc import Iterable
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
-from src.agents.graph import RECURSION_LIMIT, build_graph, run_agent
+from src.agents.graph import build_graph, run_agent, run_config
+from src.api.limits import RateLimiter, client_ip
+from src.observability import tracing
 
 logger = logging.getLogger(__name__)
 # At least one non-space character, so "   " is rejected with 422 instead of failing later.
@@ -39,11 +41,20 @@ def to_response(state: dict, started: float) -> ChatResponse:
         latency_ms=(time.perf_counter() - started) * 1000,
     )
 
-def create_app(graph=None) -> FastAPI:
+def create_app(graph=None, limiter: RateLimiter | None = None) -> FastAPI:
+    limiter = limiter or RateLimiter(
+        per_ip_per_minute=int(os.environ.get("RATE_LIMIT_PER_MINUTE", "10")),
+        global_per_day=int(os.environ.get("RATE_LIMIT_PER_DAY", "500")),
+    )
+
+    def rate_limit(request: Request) -> None:  # runs before the handler, so 429 is a real status
+        limiter.check(client_ip(request))
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.graph = graph if graph is not None else build_graph()
         yield
+        tracing.flush()  # send any buffered traces on shutdown
 
     app = FastAPI(title="Movie RAG Agent", lifespan=lifespan)
     app.add_middleware(
@@ -57,12 +68,12 @@ def create_app(graph=None) -> FastAPI:
     def health():
         return {"status": "ok"}
 
-    @app.post("/chat", response_model=ChatResponse)
+    @app.post("/chat", response_model=ChatResponse, dependencies=[Depends(rate_limit)])
     def chat(req: ChatRequest, request: Request):
         started = time.perf_counter()
-        return to_response(run_agent(request.app.state.graph, req.question), started)
+        return to_response(run_agent(request.app.state.graph, req.question, run_name="chat"), started)
 
-    @app.get("/chat/stream", response_class=EventSourceResponse)
+    @app.get("/chat/stream", response_class=EventSourceResponse, dependencies=[Depends(rate_limit)])
     def chat_stream(request: Request,
                     question: str = Query(**QUESTION)) -> Iterable[ServerSentEvent]:
         started = time.perf_counter()
@@ -70,7 +81,7 @@ def create_app(graph=None) -> FastAPI:
         try:
             for update in request.app.state.graph.stream(
                 {"question": question.strip()},
-                config={"recursion_limit": RECURSION_LIMIT},
+                config=run_config("chat_stream"),
                 stream_mode="updates",
             ):
                 for node, delta in update.items():

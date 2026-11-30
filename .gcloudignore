@@ -1,0 +1,17 @@
+# Files NOT uploaded by `gcloud run deploy --source .`.
+# Without this file gcloud falls back to .gitignore, which would drop data/ and
+# cache/ (gitignored, but required by the API image).
+.gcloudignore
+.git
+.github
+.venv
+.env
+.env.*
+**/__pycache__
+**/.pytest_cache
+web/
+eval/
+tests/
+qdrant_storage/
+handoff.md
+*.pdf
