@@ -22,5 +22,8 @@ def get_chat_model():
     return ChatOpenRouter(
         model=os.environ.get("AGENT_MODEL", DEFAULT_AGENT_MODEL),
         temperature=0,
+        # Answers are short; without a cap OpenRouter reserves the model's full
+        # output limit (65k tokens) per request, which fails on a low balance.
+        max_tokens=1024,
         max_retries=2,
     )

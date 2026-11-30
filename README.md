@@ -16,8 +16,8 @@ reproducible retrieval benchmark.
 | Multimodal (image → movie) search | 🧪 Experimental | `cli/lib/multimodal_search.py` |
 | Qdrant vector store (dense chunks, grouped by movie) | ✅ Done | `src/retrieval/vector_store.py` |
 | LangGraph agent (route → retrieve → grade → rewrite → generate) | ✅ Done | `src/agents/` |
-| FastAPI service + Next.js UI | ⏳ Phase 4 | |
-| RAGAS answer evaluation | ⏳ Phase 5 | |
+| FastAPI service (SSE agent-step streaming) + Next.js chat UI | ✅ Done | `src/api/`, `web/` |
+| RAGAS answer evaluation (dense RAG vs hybrid RAG vs agent) | ✅ Done | `eval/` |
 | Langfuse tracing, Docker Compose, CI | ⏳ Phase 6 | |
 
 ## Agent
@@ -75,6 +75,55 @@ Hybrid retrieval resolved every vague query on the first attempt, so the
 rewrite-then-succeed path is exercised by the mocked tests rather than these
 examples. Unit tests (`tests/unit/test_agent.py`) script the LLM and retriever
 to cover every path, including malformed model output, without an API key.
+
+## Answer quality (RAGAS)
+
+25 questions (`eval/questions.jsonl`): 15 "find the movie" descriptions, 5
+thematic requests and 5 questions the catalog cannot answer. Each reference
+answer is grounded in the catalog text. Three systems share the same generator
+(`anthropic/claude-haiku-5.5`), prompt and citation checks:
+
+- **rag_dense**: top-5 dense retrieval, then generate.
+- **rag_hybrid**: top-5 hybrid (BM25 + Qdrant, RRF), then generate.
+- **agent**: the LangGraph agent (hybrid retrieval + grading + bounded rewrites).
+
+| System | Correct movie (find) | Faithfulness | Ctx precision | Ctx recall | Answer relevancy | Refused (unanswerable) | False refusals | p50 latency |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| rag_dense | 7/15 | 0.758 | 0.443 | 0.500 | 0.626 | 5/5 | 6/20 | 3.2 s |
+| rag_hybrid | 13/15 | **0.800** | 0.562 | 0.737 | **0.584** | 3/5 | 1/20 | 7.2 s |
+| agent | **14/15** | 0.710 | **0.775** | **0.750** | 0.456 | **5/5** | **0/20** | 8.6 s |
+
+Judge: `openai/gpt-5.4-mini` (a different model family from the generator, to
+avoid self-preference); refusals are classified by meaning with
+`openai/gpt-5.4-nano`. RAGAS metrics average over answerable questions each
+system answered.
+
+- **Hybrid retrieval drives answer accuracy.** It finds the right movie for
+  13/15 vague descriptions vs 7/15 for dense alone, and cuts false refusals
+  from 6 to 1.
+- **The agent's grader trades no accuracy for precision.** Context precision
+  rises from 0.56 to 0.78 because only graded documents reach the generator,
+  and it is the only system that both refuses all 5 unanswerable questions
+  and answers all 20 answerable ones. Without grading, hybrid RAG presented a
+  near match as an answer on 2 of 5 unanswerable questions. On one question
+  (*Back to the Future*) the first search failed and the agent recovered after
+  two query rewrites.
+- **Known weakness: lower faithfulness and relevancy.** The generator sees
+  only the first 1,200 characters of each plot, so with a single graded
+  document it often hedges ("the excerpt doesn't show the red pill"). The judge
+  scores those hedges as noncommittal (answer relevancy) and partly
+  unsupported (faithfulness). The baselines pass 5 documents and hedge less.
+  Next step: pass the best-matching chunk instead of a truncated description.
+
+Caveats: 25 questions and one judge model, so differences of a few hundredths
+are not significant. Reproduce (needs Qdrant and `OPENROUTER_API_KEY`; about
+$1.50 of judge calls; new OpenRouter accounts are limited to 20 requests/min,
+which the scorer respects):
+
+```bash
+uv run python eval/generate.py                 # answers -> eval/runs/<system>.jsonl
+uv run --group eval python eval/score.py       # RAGAS -> eval/results.md
+```
 
 ## Retrieval benchmark
 
@@ -188,6 +237,17 @@ AGENT_MODEL=anthropic/claude-haiku-5.5   # optional; any OpenRouter model with s
 
 Retrieval, evaluation and tests run without a key.
 
+## Web app
+
+```bash
+uv run uvicorn src.api.main:app --port 8000                       # API (needs Qdrant + .env)
+cd web && echo 'NEXT_PUBLIC_API_URL=http://localhost:8000' > .env.local && npm install && npm run dev
+```
+
+Open http://localhost:3000. The page streams each agent step (`route →
+retrieve → grade → …`) over Server-Sent Events, then shows the answer and the
+cited movies. API docs are at http://localhost:8000/docs.
+
 ## CLI
 
 The original command-line tools in `cli/` still work:
@@ -217,11 +277,14 @@ Each script supports `--help`.
 
 ```text
 src/
+  api/           # FastAPI app: /health, POST /chat, GET /chat/stream (SSE)
   agents/        # LangGraph state, nodes, prompts, graph and CLI
   retrieval/     # Retriever protocol; BM25, dense, Qdrant, hybrid, fusion,
                  # reranker, ingest and evaluator
   evaluation/    # Ranking metrics
 tests/unit/      # Agent, fusion, metrics, vector store and LLM-client tests
+web/             # Next.js chat UI (live agent steps, answer, citation cards)
+eval/            # RAGAS question set, generation and scoring scripts, results
 cli/             # Original CLI tools; cli/lib holds the underlying implementations
 docker-compose.yml
 ```
@@ -232,18 +295,18 @@ one capability at a time.
 
 ## Roadmap
 
-1. **Phase 1 (finish):** validated dataset loading; commit the golden set so
+1. **Phase 1:** validated dataset loading; commit the golden set so
    CI can evaluate; grow it to ~30 queries.
-2. **Phase 2, Qdrant:** ✅ dense retrieval in Qdrant, benchmarked above.
+2. **Phase 2, Qdrant:** dense retrieval in Qdrant, benchmarked above.
    Follow-up: BM25 as Qdrant sparse vectors (a movie-level collection with
    the IDF modifier), so that server-side prefetch + RRF fusion can be
    compared against the Python RRF and the BM25 bottleneck goes away.
-3. **Phase 3, agent:** ✅ LangGraph workflow with bounded rewrites,
+3. **Phase 3, agent:** LangGraph workflow with bounded rewrites,
    validated citations and an explicit no-result answer (see Agent above).
-4. **Phase 4, API and UI:** FastAPI `/chat` returning the answer, sources and
-   the graph path taken, plus a Next.js chat UI.
-5. **Phase 5, evaluation:** RAGAS faithfulness, answer relevancy, and
-   context precision/recall, comparing plain RAG with the agent.
+4. **Phase 4, API and UI:** FastAPI `/chat` and SSE `/chat/stream`, plus a
+   Next.js chat UI that shows the agent's steps live.
+5. **Phase 5, evaluation:** RAGAS comparison above. Follow-up: give the
+   generator the matching chunk instead of a truncated description.
 6. **Phase 6, ops:** Langfuse tracing, Docker Compose, and GitHub Actions
    running tests with mocked LLM calls.
 

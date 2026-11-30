@@ -17,3 +17,4 @@ wheels/
 .env
 # local Qdrant data (docker bind mount)
 /qdrant_storage/
+/eval/runs/

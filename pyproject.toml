@@ -21,6 +21,9 @@ dependencies = [
 dev = [
     "pytest>=9.2.0",
 ]
+eval = [
+    "ragas==0.4.4",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
