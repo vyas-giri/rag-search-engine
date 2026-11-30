@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0 # publishes full version tags only
         with:
           enable-cache: true
       - name: Install Python
@@ -42,7 +42,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - run: npx tsc --noEmit
+      # `next build` type-checks too, after generating route types such as
+      # LayoutProps; a standalone `tsc` on a fresh checkout would not find them.
       - run: npm run build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8000
